@@ -53,7 +53,7 @@ Emscriptenの `FS`（`php.binary` の結果の `FS`）をそのまま使える�
 
 ### 拡張モジュール
 
-- 拡張は `sharedLibs` に、WASMの共有ライブラリを `{ name, url, ini }` で渡して読み込む。`url` はBlob URLにした。ライブラリはパッケージ `php-wasm-<name>` の `index.mjs` の `getLibs({ phpVersion })` で列挙できる。
+- 拡張は `sharedLibs` に、WASMの共有ライブラリを `{ name, url, ini }` で渡して読み込む。`url` はBlob URLにはしない。VS Code for the Web のCSP（`connect-src`）が `blob:` への接続を塞ぎ、dlopenの同期XHRが失敗して拡張が読み込めないためである（CIで判明した）。代わりに架空のホスト（`https://likephp-libs.invalid/`）のURLを渡し、Worker内の `fetch` を実行中だけ差し替えて、メモリ上のバイト列を返す。`scripts/runtime-test.mjs` も同じ方針のCSPヘッダを付けて検証する。ライブラリはパッケージ `php-wasm-<name>` の `index.mjs` の `getLibs({ phpVersion })` で列挙できる。
 - `xml`、`simplexml`、`dom` は `libxml2.so` が先に必要なので、`php-wasm-libxml` を先に並べる。`src/web/extensions.json` の依存の順序がそのままロード順になる。
 - 同梱する拡張は、mbstring、sqlite3（pdo_sqliteを含む）、zlib、iconv、openssl、phar、yaml、zip、xml、simplexml、dom。既定で有効にはせず、`likephp.extensions` に書いたものだけを実行ごとに読み込む。読み込むと起動が遅くなる（拡張とライブラリ合計で、PHP 8.4で約19 MB）。
 - 同梱するPHPの版は8.3、8.4、8.5。8.0〜8.2は配布物にあるが、大きさを抑えるために同梱しない（`LIKEPHP_VERSIONS` で変えてビルドできる）。

@@ -34,6 +34,8 @@ function serve(isolated) {
     const headers = isolated
       ? { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin" }
       : {};
+    // VS Code Web のページに近い、blob: への接続を許さないCSP（拡張ホストのWorkerは作成元のCSPを引き継ぐ）。
+    headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self'";
     const url = new URL(request.url, "http://localhost");
     if (url.pathname === "/") {
       response.writeHead(200, { ...headers, "Content-Type": "text/html" }).end(page);

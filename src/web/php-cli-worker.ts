@@ -76,7 +76,6 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
   const [outSink, errSink] = sinks;
   const flushOutput = () => sinks.forEach((sink) => sink.flush());
 
-  const urls: string[] = [];
   // Emscripten の内部エラー（共有ライブラリの読み込み失敗など）は console.error に出る。拡張が読めなかったときの手がかりにする。
   const runtimeLog: string[] = [];
   const originalError = console.error;
@@ -86,12 +85,8 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
   let exitCode = 1;
   const changed: RuntimeFile[] = [];
   const deleted: string[] = [];
+  const restoreFetch = serveLibraries(libs);
   try {
-    const sharedLibs = libs.map((lib) => {
-      const url = URL.createObjectURL(new Blob([Uint8Array.from(lib.data)], { type: "application/wasm" }));
-      urls.push(url);
-      return { name: lib.name, url, ini: lib.ini };
-    });
     const ini = Object.entries(request.ini).map(([key, value]) => `${key}=${value}`).join("\n");
     const php = new PhpCliWeb({
       version: request.version as "8.3" | "8.4" | "8.5",
@@ -103,7 +98,7 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
         );
         return {};
       },
-      sharedLibs,
+      sharedLibs: libs.map((lib) => ({ name: lib.name, url: LIBRARY_ORIGIN + encodeURIComponent(lib.name), ini: lib.ini })),
       ini,
       stdout: (byte: number) => outSink.push(byte),
       stderr: (byte: number) => errSink.push(byte),
@@ -241,8 +236,8 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
     emit("stderr", `likephp: ${error instanceof Error ? error.message : String(error)}\n`);
     exitCode = 1;
   } finally {
-    for (const url of urls) URL.revokeObjectURL(url);
     console.error = originalError;
+    restoreFetch();
   }
   outSink.end();
   errSink.end();
@@ -250,6 +245,28 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
     emit("stderr", `likephp: runtime log while loading extensions:\n${runtimeLog.map((line) => `  ${line}`).join("\n")}\n`);
   }
   return { stdout, stderr, exitCode, changed, deleted };
+}
+
+/** 拡張ライブラリを返す架空のホスト。実在せず、Worker内の fetch だけがこのホストのURLを解釈する。 */
+const LIBRARY_ORIGIN = "https://likephp-libs.invalid/";
+
+/**
+ * 拡張ライブラリをメモリから返すように、このWorkerの fetch を差し替える。
+ * Blob URL で渡すと、VS Code Web のCSP（connect-src）が blob: への接続を塞いで、拡張が読み込めない。
+ * 元の fetch を返すので、終わったら戻す。
+ */
+function serveLibraries(libs: CliRunMessage["libs"]): () => void {
+  const files = new Map(libs.map((lib) => [lib.name, lib.data] as const));
+  const original = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith(LIBRARY_ORIGIN)) return original(input, init);
+    const data = files.get(decodeURIComponent(url.slice(LIBRARY_ORIGIN.length)));
+    return Promise.resolve(data
+      ? new Response(data as BufferSource, { status: 200, headers: { "Content-Type": "application/wasm" } })
+      : new Response(null, { status: 404 }));
+  }) as typeof fetch;
+  return () => { globalThis.fetch = original; };
 }
 
 function makeDirectories(fs: EmscriptenFS, path: string): void {
