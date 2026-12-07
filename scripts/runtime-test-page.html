@@ -143,6 +143,17 @@ add("extensions: mbstring, sqlite3, zlib, zip, dom", async () => {
   equal(result.stdout, "HÉLLO|42|11|7", "stdout: " + result.stdout + result.stderr);
 });
 
+add("extensions: still loaded when php.ini values are set", async () => {
+  const result = await host.runCli(code('echo function_exists("mb_strtoupper") ? "mb" : "no mb", "|", class_exists("SQLite3") ? "sqlite" : "no sqlite";', { extensions: ["mbstring", "sqlite3"], ini: { memory_limit: "96M" } }));
+  equal(result.stdout, "mb|sqlite", "stdout: " + result.stderr);
+});
+
+add("interactive: extensions are loaded", async () => {
+  const { io, state } = terminal([]);
+  await host.runCli(code('echo function_exists("mb_strtoupper") ? "mb" : "no mb", "|", class_exists("SQLite3") ? "sqlite" : "no sqlite";', { extensions: ["mbstring", "sqlite3"], ini: { memory_limit: "96M" } }), new AbortController().signal, io);
+  equal(state.output, "mb|sqlite", "terminal output");
+});
+
 add("versions: 8.3 and 8.5 start", async () => {
   for (const version of ["8.3", "8.5"]) {
     const result = await host.runCli(code("echo PHP_MAJOR_VERSION, '.', PHP_MINOR_VERSION;", { version }));
