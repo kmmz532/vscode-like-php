@@ -1,0 +1,13 @@
+{
+  "mbstring": ["php-wasm-mbstring"],
+  "sqlite3": ["php-wasm-sqlite"],
+  "zlib": ["php-wasm-zlib"],
+  "iconv": ["php-wasm-iconv"],
+  "openssl": ["php-wasm-openssl"],
+  "phar": ["php-wasm-phar"],
+  "yaml": ["php-wasm-yaml"],
+  "zip": ["php-wasm-libzip"],
+  "xml": ["php-wasm-libxml", "php-wasm-xml"],
+  "simplexml": ["php-wasm-libxml", "php-wasm-simplexml"],
+  "dom": ["php-wasm-libxml", "php-wasm-dom"]
+}

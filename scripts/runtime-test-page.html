@@ -1,0 +1,275 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Like-PHP runtime test</title>
+<script>/*HOST*/</script>
+<script>
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const host = LikePhp.createCliHost(async (name) => {
+  const response = await fetch("/" + name);
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  return new Uint8Array(await response.arrayBuffer());
+});
+
+const request = (overrides = {}) => ({
+  version: "8.4",
+  program: { kind: "code", code: "" },
+  args: [],
+  stdin: "",
+  cwd: "/workspace",
+  ini: {},
+  extensions: [],
+  files: [],
+  ...overrides,
+});
+const code = (source, overrides) => request({ program: { kind: "code", code: source }, ...overrides });
+const file = (path, text) => ({ path, data: encoder.encode(text) });
+const script = (path, overrides) => request({ program: { kind: "script", path }, ...overrides });
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function equal(actual, expected, label) {
+  if (actual !== expected) throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+/** 端末の代わり。入力待ちが来るたびに、用意した行を順に返す。 */
+function terminal(lines, onRead) {
+  const state = { output: "", reads: 0, writes: [] };
+  return {
+    state,
+    io: {
+      write(text) { state.output += text; state.writes.push(text); },
+      async readLine() {
+        const line = lines[state.reads++];
+        onRead?.(state);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return line === undefined ? null : line;
+      },
+    },
+  };
+}
+
+// 応答しない（無限ループ中の）Workerを terminate すると、ブラウザが強制終了するまで約2秒かかり、その間は次のWorkerの起動も遅れる。
+// テスト同士が影響しないよう、無限ループを止めたあとに待つ。
+const settle = () => new Promise((resolve) => setTimeout(resolve, 2600));
+
+const cases = [];
+const add = (name, run) => cases.push({ name, run });
+
+add("code: stdout, stderr, exit code", async () => {
+  const result = await host.runCli(code('echo "out\\n"; fwrite(STDERR, "err\\n"); exit(3);'));
+  equal(result.stdout, "out\n", "stdout");
+  equal(result.stderr, "err\n", "stderr");
+  equal(result.exitCode, 3, "exit code");
+});
+
+add("script: arguments, cwd, relative require, php.ini", async () => {
+  const result = await host.runCli(script("/workspace/app/main.php", {
+    args: ["a", "b c"],
+    cwd: "/workspace/app",
+    ini: { memory_limit: "64M" },
+    files: [
+      file("/workspace/app/main.php", '<?php require "lib.php"; echo json_encode($argv, JSON_UNESCAPED_SLASHES), "|", getcwd(), "|", __DIR__, "|", f(), "|", ini_get("memory_limit"), "\\n";'),
+      file("/workspace/app/lib.php", "<?php function f() { return 'lib'; }"),
+    ],
+  }));
+  equal(result.stdout, '["/workspace/app/main.php","a","b c"]|/workspace/app|/workspace/app|lib|64M\n', "stdout");
+  equal(result.exitCode, 0, "exit code");
+  equal(result.changed.length, 0, "unchanged files are not reported");
+});
+
+add("-r code receives arguments", async () => {
+  const result = await host.runCli(code("echo json_encode(array_slice($argv, 1));", { args: ["x", "-y"] }));
+  equal(result.stdout, '["x","-y"]', "stdout");
+});
+
+add("workspace sync: writes into new directories", async () => {
+  const result = await host.runCli(script("/workspace/main.php", {
+    files: [
+      file("/workspace/main.php", '<?php mkdir("made"); file_put_contents("made/new.txt", "new"); file_put_contents("keep.txt", "changed"); unlink("gone.txt"); echo "done";'),
+      file("/workspace/keep.txt", "original"),
+      file("/workspace/same.txt", "same"),
+      file("/workspace/gone.txt", "bye"),
+    ],
+  }));
+  equal(result.stdout, "done", "stdout");
+  const changed = Object.fromEntries(result.changed.map((item) => [item.path, decoder.decode(item.data)]));
+  equal(JSON.stringify(changed), JSON.stringify({ "/workspace/keep.txt": "changed", "/workspace/made/new.txt": "new" }), "changed");
+  equal(JSON.stringify(result.deleted), JSON.stringify(["/workspace/gone.txt"]), "deleted");
+});
+
+add("stdin: fgets and stream_get_contents share piped input", async () => {
+  const result = await host.runCli(code(
+    '$a = fgets(STDIN); $b = stream_get_contents(STDIN); var_dump($a, $b, feof(STDIN));',
+    { stdin: "one\ntwo\nthree\n" },
+  ));
+  equal(result.stdout, 'string(4) "one\n"\nstring(10) "two\nthree\n"\nbool(true)\n', "stdout");
+});
+
+add("stdin: readline() reads piped input line by line", async () => {
+  const result = await host.runCli(code('while (($l = readline()) !== false) echo "[$l]";', { stdin: "a\nb b\nlast" }));
+  equal(result.stdout, "[a][b b][last]", "stdout");
+});
+
+add("stdin: empty input is EOF", async () => {
+  const result = await host.runCli(code("var_dump(fgets(STDIN), readline());"));
+  equal(result.stdout, "bool(false)\nbool(false)\n", "stdout");
+});
+
+add("errors: syntax error and missing file", async () => {
+  const syntax = await host.runCli(script("/workspace/bad.php", { files: [file("/workspace/bad.php", '<?php echo "x" ')] }));
+  equal(syntax.exitCode, 255, "syntax exit code");
+  assert(syntax.stdout.includes("Parse error"), "syntax message: " + syntax.stdout);
+  const missing = await host.runCli(script("/workspace/none.php"));
+  equal(missing.exitCode, 1, "missing exit code");
+  assert(missing.stderr.includes("Could not open input file"), "missing message: " + missing.stderr);
+  const fatal = await host.runCli(code('throw new Exception("boom");'));
+  equal(fatal.exitCode, 255, "uncaught exception exit code");
+});
+
+add("php options: -v and -m", async () => {
+  const version = await host.runCli(request({ program: { kind: "flags" }, args: ["-v"] }));
+  assert(/^PHP 8\.4\./.test(version.stdout), "version: " + version.stdout);
+  const modules = await host.runCli(request({ program: { kind: "flags" }, args: ["-m"], extensions: ["mbstring"] }));
+  assert(/^mbstring$/m.test(modules.stdout), "modules: " + modules.stdout);
+});
+
+add("extensions: mbstring, sqlite3, zlib, zip, dom", async () => {
+  const result = await host.runCli(code(
+    'echo mb_strtoupper("héllo"), "|"; $d = new SQLite3(":memory:"); $d->exec("create table t(a)"); $d->exec("insert into t values (42)"); echo $d->querySingle("select a from t"), "|"; echo strlen(gzcompress("aaaaaaaaaa")), "|"; $x = new DOMDocument(); $x->loadXML("<r><i>7</i></r>"); echo $x->getElementsByTagName("i")->item(0)->nodeValue;',
+    { extensions: ["mbstring", "sqlite3", "zlib", "dom"] },
+  ));
+  equal(result.stdout, "HÉLLO|42|11|7", "stdout: " + result.stdout + result.stderr);
+});
+
+add("versions: 8.3 and 8.5 start", async () => {
+  for (const version of ["8.3", "8.5"]) {
+    const result = await host.runCli(code("echo PHP_MAJOR_VERSION, '.', PHP_MINOR_VERSION;", { version }));
+    equal(result.stdout, version, "version " + version + ": " + result.stderr);
+  }
+});
+
+add("samples: files.php and extensions.php run unchanged", async () => {
+  const read = async (name) => new Uint8Array(await (await fetch("/sample/" + name)).arrayBuffer());
+  const files = [];
+  for (const name of ["files.php", "lib/greeting.php", "extensions.php"]) files.push({ path: "/workspace/sample/" + name, data: await read(name) });
+  const first = await host.runCli(script("/workspace/sample/files.php", { cwd: "/workspace", files }));
+  equal(first.stdout, "Hello from Like-PHP\nFiles in output/: greeting.txt\n", "files.php: " + first.stderr);
+  assert(first.changed.some((item) => item.path === "/workspace/sample/output/greeting.txt"), "output file reported as changed");
+  const second = await host.runCli(script("/workspace/sample/extensions.php", { files, extensions: ["mbstring", "sqlite3"] }));
+  equal(second.stdout, "STRASSE\nsum = 42\n", "extensions.php: " + second.stderr);
+});
+
+add("unknown version and extension are rejected", async () => {
+  for (const overrides of [{ version: "7.4" }, { extensions: ["nope"] }]) {
+    let message = "";
+    await host.runCli(code("echo 1;", overrides)).catch((error) => { message = error.message; });
+    assert(message, "expected an error for " + JSON.stringify(overrides));
+  }
+});
+
+add("interactive: output streams to the terminal and readline() waits for lines", async () => {
+  const { io, state } = terminal(["Alice", "42"]);
+  const result = await host.runCli(code('$n = readline("Name: "); echo "Hello, $n\\n"; $a = readline("Age: "); echo "Age $a\\n";'), new AbortController().signal, io);
+  equal(state.output, "Name: Hello, Alice\nAge: Age 42\n", "terminal output " + JSON.stringify(state.writes));
+  equal(result.exitCode, 0, "exit code");
+  equal(result.stdout, "", "streamed output is not repeated in the result");
+});
+
+add("interactive: Ctrl+D (EOF) ends readline()", async () => {
+  const { io, state } = terminal([]);
+  await host.runCli(code('var_dump(readline("> "));'), new AbortController().signal, io);
+  equal(state.output, "> bool(false)\n", "terminal output");
+});
+
+add("interactive: fgets(STDIN) waits for lines when SharedArrayBuffer is available", async () => {
+  const { io, state } = terminal(["Bob\n", "7\n"]);
+  const result = await host.runCli(code(
+    'echo "Name: "; $n = trim(fgets(STDIN)); echo "Hello, $n\\n"; echo "Number: "; fscanf(STDIN, "%d", $v); echo "Got $v\\n"; var_dump(fgets(STDIN));',
+  ), new AbortController().signal, io);
+  if (typeof SharedArrayBuffer === "function") {
+    equal(state.output, "Name: Hello, Bob\nNumber: Got 7\nbool(false)\n", "terminal output");
+  } else {
+    assert(state.output.includes("SharedArrayBuffer is unavailable"), "expected the fallback notice: " + state.output);
+    equal(result.exitCode, 0, "exit code");
+  }
+});
+
+add("interactive: mixing fgets(STDIN) and readline()", async () => {
+  if (typeof SharedArrayBuffer !== "function") return;
+  const { io, state } = terminal(["first\n", "second\n", "third\n"]);
+  await host.runCli(code('$a = trim(fgets(STDIN)); $b = readline(); $c = trim(fgets(STDIN)); echo "$a,$b,$c";'), new AbortController().signal, io);
+  equal(state.output, "first,second,third", "terminal output");
+});
+
+add("interactive: piped input is used before the terminal", async () => {
+  const { io, state } = terminal(["from terminal\n"]);
+  await host.runCli(code('echo trim(fgets(STDIN)), "|", trim(fgets(STDIN));', { stdin: "from pipe\n" }), new AbortController().signal, io);
+  if (typeof SharedArrayBuffer === "function") equal(state.output, "from pipe|from terminal", "terminal output");
+});
+
+add("abort: stops an infinite loop", async () => {
+  const controller = new AbortController();
+  const { io, state } = terminal([]);
+  const running = host.runCli(code('echo "started\\n"; while (true) {}'), controller.signal, io);
+  const settled = running.then(() => "finished", (error) => "rejected: " + error.message);
+  const deadline = Date.now() + 20000;
+  while (!state.output.includes("started") && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert(state.output.includes("started"), "the program did not start: " + state.output);
+  controller.abort();
+  const outcome = await Promise.race([settled, new Promise((resolve) => setTimeout(() => resolve("still running"), 5000))]);
+  assert(outcome.startsWith("rejected"), "expected the run to be interrupted, got " + outcome);
+  await settle();
+});
+
+add("abort: stops a program waiting for input", async () => {
+  const controller = new AbortController();
+  let waiting = false;
+  const io = { write() {}, readLine: () => new Promise(() => { waiting = true; }) };
+  const running = host.runCli(code('readline("> ");'), controller.signal, io);
+  const settled = running.then(() => "finished", (error) => "rejected: " + error.message);
+  const deadline = Date.now() + 20000;
+  while (!waiting && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert(waiting, "the program did not wait for input");
+  controller.abort();
+  const outcome = await Promise.race([settled, new Promise((resolve) => setTimeout(() => resolve("still running"), 5000))]);
+  assert(outcome.startsWith("rejected"), "expected the run to be interrupted, got " + outcome);
+});
+
+add("time limit: stops an infinite loop", async () => {
+  const { io } = terminal([]);
+  let message = "";
+  await host.runCli(code("while (true) {}"), new AbortController().signal, io, 1500).catch((error) => { message = error.message; });
+  assert(message.startsWith("Timed out"), "expected a timeout, got: " + message);
+  await settle();
+});
+
+add("time limit: waiting for input is not counted", async () => {
+  const t0 = performance.now();
+  const log = [];
+  const stamp = (what) => log.push(what + "@" + Math.round(performance.now() - t0));
+  const slow = { write(text) { stamp("write " + JSON.stringify(text)); }, readLine: async () => { stamp("readLine start"); await new Promise((resolve) => setTimeout(resolve, 2500)); stamp("readLine end"); return "late\n"; } };
+  try {
+    const result = await host.runCli(code('echo readline("> ");'), new AbortController().signal, slow, 1500);
+    equal(result.exitCode, 0, "waiting for input is not counted");
+  } catch (error) {
+    throw new Error(error.message + " " + log.join(", "));
+  }
+});
+
+window.runAll = async (only) => {
+  const results = { sab: typeof SharedArrayBuffer === "function", cases: [] };
+  for (const { name, run } of cases) {
+    if (only && !name.includes(only)) continue;
+    const started = performance.now();
+    try {
+      await run();
+      results.cases.push({ name, ok: true, ms: Math.round(performance.now() - started) });
+    } catch (error) {
+      results.cases.push({ name, ok: false, error: error && error.message ? error.message : String(error) });
+    }
+  }
+  return results;
+};
+</script>

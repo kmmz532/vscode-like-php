@@ -1,0 +1,3 @@
+[submodule "vscode-wash"]
+	path = vscode-wash
+	url = https://github.com/kmmz532/vscode-wash.git

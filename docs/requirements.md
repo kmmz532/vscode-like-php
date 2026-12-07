@@ -9,9 +9,9 @@ Like-PHPはVSCode for WebのワークスペースにあるPHPを、php-wasmを�
 | 項目 | 内容 |
 |---|---|
 | 対象環境 | vscode.dev、github.dev、`vscode-test-web` など、Web拡張機能ホスト（ブラウザ）で動くVS Code。子プロセスの起動とローカルのソケット待ち受けはできない。 |
-| ランタイム | [seanmorris/php-wasm](https://github.com/seanmorris/php-wasm)（Apache-2.0）。CLIは `php-cli-wasm`、CGIは `php-cgi-wasm` を使う。 |
+| ランタイム | [seanmorris/php-wasm](https://github.com/seanmorris/php-wasm) 0.2.0（Apache-2.0とGPL-2.0のデュアルライセンス。Like-PHPはApache-2.0を選ぶ）。CLIは `php-cli-wasm`、CGIは `php-cgi-wasm` を使う。 |
 | 連携する拡張機能 | [Wash](https://github.com/kmmz532/vscode-wash)。コマンドとエイリアスの登録に使う。 |
-| PHPの版 | 既定は8.4。設定で選べる範囲は実装時にphp-wasmの配布物に合わせて決める。 |
+| PHPの版 | 既定は8.4。8.3、8.4、8.5を同梱し、設定で選べる。 |
 
 ## 第1段階: CLI
 
@@ -20,13 +20,13 @@ Like-PHPはVSCode for WebのワークスペースにあるPHPを、php-wasmを�
 | Washからの実行 | Washターミナルで `likephp main.php` を実行するとワークスペース内のPHPファイルを実行し、標準出力・標準エラー・終了コードを同じターミナルに表示できる。 |
 | エディターからの実行 | ワークスペース内のPHPファイルをエディターで開き、実行ボタンから現在の内容（未保存の編集を含む）を実行できる。結果と終了コードはLike-PHPターミナルで確認できる。 |
 | 引数と入力 | `likephp main.php arg` の引数を `$argv` で、パイプまたはリダイレクトからの標準入力を `STDIN` で受け取れる。 |
-| 対話入力 | エディターの実行と `likephp --interactive` では、`fgets(STDIN)` などで入力待ちになったプログラムにターミナルから行を渡せる。Ctrl+DでEOFを送る。 |
+| 対話入力 | エディターの実行と `likephp --interactive` では、`readline()` で入力待ちになったプログラムにターミナルから行を渡せる。ブラウザが `SharedArrayBuffer` を使える環境では、`fgets(STDIN)` などでも渡せる。Ctrl+DでEOFを送る。 |
 | ワンライナー | `likephp -r 'echo 1+1;'` でコードを直接実行できる。 |
 | ワークスペースのファイル | 実行中のPHPから `require`、`include`、`file_get_contents`、`file_put_contents` で、ワークスペース内のファイルを読み書きできる。読み取り専用のワークスペースへの書き込みは失敗として扱う。 |
 | エラー表示 | ファイル読み込み、構文エラー、実行時エラーがターミナルに表示され、失敗したコマンドは非ゼロ終了になる。 |
 | 停止と再実行 | 実行中と標準入力待ちのどちらでも停止でき、同じファイルを再実行できる。稼働中は同じ対象の追加起動を防ぐ。 |
 | 実行設定 | VS Codeの設定でPHPの版、`php.ini` 相当の指定（`memory_limit`、`error_reporting`、`display_errors` など）、実行時間の上限を指定でき、Washとエディターの両方に同じ設定が適用される。 |
-| 拡張モジュール | 既定で使える拡張（mbstring、json、sqlite3など）を一覧できる。追加の拡張を有効にする設定を用意する。 |
+| 拡張モジュール | 追加で有効にできる拡張（mbstring、sqlite3、zlib、iconv、openssl、phar、yaml、zip、xml、simplexml、dom）を設定で選べる。PHPに組み込まれた拡張は `likephp -m` で一覧できる。 |
 
 ## 第2段階: CGI（Webサーバーとプレビュー）
 
@@ -48,7 +48,7 @@ Like-PHPはVSCode for WebのワークスペースにあるPHPを、php-wasmを�
 | 遅延読み込み | php-wasmの資材は拡張の起動時に読み込まず、初回の実行またはサーバー起動時に読み込む。 |
 | ランタイムの交換 | php-wasmの実装を入れ替えても、利用者のコマンド構文、ターミナル、設定、ワークスペース連携を共通で使える。 |
 | 依存拡張機能の欠如 | Washが入っていなくても、エディターの実行ボタンとコマンドパレットの操作は使える。Washがあるときだけ `likephp` を登録する。 |
-| ライセンス表記 | php-wasmとその依存物のライセンスを `THIRD_PARTY_NOTICES` に記載する。配布前に、リポジトリ内のApache-2.0とGPL-2.0のライセンスファイルの適用範囲を確認する。 |
+| ライセンス表記 | php-wasmとその依存物のライセンスを `THIRD_PARTY_NOTICES` に記載する。Apache-2.0とGPL-2.0のどちらを選ぶかと、その範囲は [基本設計](design.md) の「ライセンスの適用範囲」に記す。 |
 
 ## 対象外
 

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.vscode-test-web/
+*.vsix
+.vscode-test-workspace/
+.env

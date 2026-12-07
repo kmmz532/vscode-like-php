@@ -1,0 +1,14 @@
+**
+!package.json
+!LICENSE
+!README.md
+!README.ja.md
+!THIRD_PARTY_NOTICES
+!images/icon.png
+!licenses/*.txt
+!sample/**
+!dist/web/extension.js
+!dist/web/php-cli.js
+!dist/web/extensions.json
+!dist/web/php-*.wasm
+!dist/web/ext/**

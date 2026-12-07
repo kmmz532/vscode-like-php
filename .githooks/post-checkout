@@ -1,0 +1,4 @@
+#!/bin/sh
+# 親のcheckoutやpullで、サブモジュールはブランチのない状態になる。main に戻せるものは戻す。
+[ -f scripts/setup.mjs ] && node scripts/setup.mjs >/dev/null 2>&1
+exit 0

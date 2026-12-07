@@ -1,0 +1,220 @@
+{
+  "name": "vscode-like-php",
+  "displayName": "Like-PHP",
+  "description": "A plugin that runs PHP with php-wasm on VSCode for Web: CLI from the editor or the Wash terminal, and a CGI preview.",
+  "version": "0.0.1",
+  "publisher": "kmmz1127",
+  "license": "MIT",
+  "private": false,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "browser": "./dist/web/extension.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kmmz532/vscode-like-php.git"
+  },
+  "activationEvents": [
+    "*"
+  ],
+  "scripts": {
+    "build": "esbuild --alias:wash=./vscode-wash/wash/src src/web/extension.ts --bundle --outfile=dist/web/extension.js --format=cjs --platform=browser --external:vscode --conditions=browser --sourcemap && node scripts/build-runner.mjs",
+    "build:test": "esbuild --alias:wash=./vscode-wash/wash/src test=src/web/test/index.ts standalone-test=src/web/test/standalone.ts --bundle --outdir=dist/web --format=cjs --platform=browser --external:vscode --conditions=browser",
+    "test:web": "npm run build && npm run build:test && node -e \"require('fs').mkdirSync('.vscode-test-workspace',{recursive:true})\" && vscode-test-web --port=3010 --headless --browserType=chromium --extensionDevelopmentPath=. --extensionPath=./vscode-wash --extensionTestsPath=dist/web/test.js .vscode-test-workspace",
+    "test:web:standalone": "npm run build && npm run build:test && node -e \"require('fs').mkdirSync('.vscode-test-workspace',{recursive:true})\" && vscode-test-web --port=3011 --headless --browserType=chromium --extensionDevelopmentPath=. --extensionTestsPath=dist/web/standalone-test.js .vscode-test-workspace",
+    "test:runtime": "node scripts/build-runner.mjs && node scripts/runtime-test.mjs",
+    "typecheck": "tsc --noEmit",
+    "web": "npm run build && vscode-test-web --extensionDevelopmentPath=. --extensionPath=./vscode-wash sample",
+    "vscode:prepublish": "npm run build",
+    "release": "node scripts/publish.mjs",
+    "prepare": "node scripts/setup.mjs"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0",
+    "@vscode/test-web": "^0.0.81",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "php-cgi-wasm": "0.2.0",
+    "php-cli-wasm": "0.2.0",
+    "php-wasm": "0.2.0",
+    "php-wasm-dom": "0.2.0",
+    "php-wasm-iconv": "0.2.0",
+    "php-wasm-libxml": "0.2.0",
+    "php-wasm-libzip": "0.2.0",
+    "php-wasm-mbstring": "0.2.0",
+    "php-wasm-openssl": "0.2.0",
+    "php-wasm-phar": "0.2.0",
+    "php-wasm-simplexml": "0.2.0",
+    "php-wasm-sqlite": "0.2.0",
+    "php-wasm-xml": "0.2.0",
+    "php-wasm-yaml": "0.2.0",
+    "php-wasm-zlib": "0.2.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "php",
+    "wasm",
+    "php-wasm",
+    "vscode.dev",
+    "github.dev",
+    "web"
+  ],
+  "bugs": {
+    "url": "https://github.com/kmmz532/vscode-like-php/issues"
+  },
+  "homepage": "https://github.com/kmmz532/vscode-like-php#readme",
+  "contributes": {
+    "commands": [
+      {
+        "command": "likephp.runActiveFile",
+        "title": "Run PHP File",
+        "category": "Like-PHP",
+        "icon": "$(play)",
+        "enablement": "editorLangId == php && resourceScheme != untitled && !likephp.editorRunActive"
+      },
+      {
+        "command": "likephp.stopRun",
+        "title": "Stop PHP Run",
+        "category": "Like-PHP",
+        "icon": "$(debug-stop)",
+        "enablement": "likephp.editorRunActive"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "likephp.runActiveFile",
+          "when": "editorLangId == php && resourceScheme != untitled && !likephp.editorRunActive",
+          "group": "navigation"
+        },
+        {
+          "command": "likephp.stopRun",
+          "when": "likephp.editorRunActive",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Like-PHP",
+      "properties": {
+        "likephp.phpVersion": {
+          "type": "string",
+          "enum": [
+            "8.3",
+            "8.4",
+            "8.5"
+          ],
+          "default": "8.4",
+          "scope": "resource",
+          "description": "PHP version used by Like-PHP. Only the versions bundled with the extension can be selected."
+        },
+        "likephp.ini": {
+          "type": "object",
+          "default": {},
+          "scope": "resource",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "php.ini directives, for example { \"memory_limit\": \"256M\", \"display_errors\": 1 }. Applied to both the editor run button and Wash."
+        },
+        "likephp.extensions": {
+          "type": "array",
+          "default": [],
+          "scope": "resource",
+          "items": {
+            "type": "string",
+            "enum": [
+              "mbstring",
+              "sqlite3",
+              "zlib",
+              "iconv",
+              "openssl",
+              "phar",
+              "yaml",
+              "zip",
+              "xml",
+              "simplexml",
+              "dom"
+            ]
+          },
+          "uniqueItems": true,
+          "description": "Extensions to load in addition to the built-in ones (bcmath, calendar, ctype, date, exif, filter, hash, json, libxml, pcre, PDO, random, Reflection, session, SPL, standard, tokenizer). Loaded when a program starts, so each one adds startup time."
+        },
+        "likephp.timeLimit": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "scope": "application",
+          "description": "Maximum time in seconds a program may run before Like-PHP stops it. Time spent waiting for terminal input is not counted. 0 means no limit."
+        },
+        "likephp.runTerminal": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "perFile"
+          ],
+          "enumDescriptions": [
+            "Reuse one Like-PHP terminal. A new terminal opens only when every Like-PHP terminal is running a program.",
+            "Use a separate terminal for each file."
+          ],
+          "default": "shared",
+          "scope": "application",
+          "description": "Controls how the run button reuses Like-PHP terminals."
+        },
+        "likephp.clearPreviousOutput": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Clear the previous output when a Like-PHP terminal is reused."
+        },
+        "likephp.preserveFocus": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Keep focus in the editor when the run button shows the Like-PHP terminal. Turn this off to type program input immediately."
+        },
+        "likephp.phpAlias": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Offer php as an alias for likephp in new Wash terminals when the name is free."
+        },
+        "likephp.workspaceSync.exclude": {
+          "type": "array",
+          "default": [
+            ".git",
+            "node_modules"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "scope": "resource",
+          "description": "Files and folders, relative to the workspace folder, that are not copied into the PHP file system. A name without a slash matches at any depth."
+        },
+        "likephp.workspaceSync.maxFileSize": {
+          "type": "number",
+          "default": 2097152,
+          "minimum": 0,
+          "scope": "resource",
+          "description": "Largest file, in bytes, that is copied into the PHP file system. Larger files are skipped. 0 means no limit."
+        },
+        "likephp.workspaceSync.maxTotalSize": {
+          "type": "number",
+          "default": 67108864,
+          "minimum": 0,
+          "scope": "resource",
+          "description": "Largest total size, in bytes, of the files copied into the PHP file system. A run fails when the workspace folder exceeds it. 0 means no limit."
+        }
+      }
+    }
+  }
+}

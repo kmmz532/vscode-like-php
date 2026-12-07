@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "resolveJsonModule": true,
+    "lib": [
+      "ES2022",
+      "WebWorker"
+    ],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "wash": [
+        "./vscode-wash/wash/src/index.ts"
+      ],
+      "wash/*": [
+        "./vscode-wash/wash/src/*.ts"
+      ]
+    }
+  },
+  "include": [
+    "src"
+  ]
+}
