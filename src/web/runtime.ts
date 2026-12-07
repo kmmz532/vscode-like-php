@@ -72,3 +72,53 @@ export type CliWorkerMessage =
 /** 標準入力の共有メモリの形式。control[0]: 0=待機中、1=データあり（control[1] にバイト数）、2=EOF。 */
 export const STDIN_CONTROL_BYTES = 16;
 export const STDIN_CAPACITY = 64 * 1024;
+
+/** CGI Worker を起動した直後に1回だけ送る初期化メッセージ。 */
+export interface CgiInitMessage {
+  type: "init";
+  /** PHPの版。 */
+  version: string;
+  wasm: Uint8Array;
+  libs: Array<{ name: string; data: Uint8Array; ini: boolean }>;
+  /** 起動時に書き出すファイル。 */
+  files: RuntimeFile[];
+  /** ドキュメントルート（仮想ファイルシステム上のパス）。 */
+  docroot: string;
+  /** すべてのリクエストを受けるルーターファイル（ドキュメントルートからの相対パス）。 */
+  router: string | null;
+  ini: Record<string, string>;
+}
+
+/** 1回のHTTPリクエスト。path は `/index.php?x=1` のようにクエリを含む。 */
+export interface CgiRequestMessage {
+  type: "request";
+  id: number;
+  method: string;
+  path: string;
+  headers: Array<[string, string]>;
+  body: Uint8Array | null;
+}
+
+/** 仮想ファイルシステムへ、エディターでの変更を反映する。 */
+export interface CgiSyncMessage {
+  type: "sync";
+  files: RuntimeFile[];
+  deleted: string[];
+}
+
+export type CgiHostMessage = CgiInitMessage | CgiRequestMessage | CgiSyncMessage;
+
+export interface CgiResponse {
+  status: number;
+  statusText: string;
+  headers: Array<[string, string]>;
+  body: Uint8Array;
+}
+
+/** CGI Worker からホストへのメッセージ。 */
+export type CgiWorkerMessage =
+  | { type: "ready" }
+  | { type: "error"; id?: number; message: string }
+  /** PHPが標準エラーへ書いた内容など、利用者に見せたいログ。 */
+  | { type: "log"; text: string }
+  | { type: "response"; id: number; response: CgiResponse; changed: RuntimeFile[]; deleted: string[] };

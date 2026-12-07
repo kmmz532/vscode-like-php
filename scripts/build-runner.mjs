@@ -22,6 +22,21 @@ await build({
   define: { "import.meta.url": '"https://likephp-assets.invalid/"' },
 });
 
+// CGI Worker は版ごとに別のバンドルにする（グルーコードがWASMのハッシュ名を持つため）。
+for (const version of versions) {
+  const cgiGlue = join(dirname(require.resolve("php-cgi-wasm/package.json")), `php${version}-cgi-worker.mjs`);
+  await build({
+    entryPoints: { [`php-cgi-${version}`]: "src/web/php-cgi-worker.ts" },
+    bundle: true,
+    outdir: output,
+    platform: "browser",
+    format: "iife",
+    external: ["node:*"],
+    alias: { "php-cgi-glue": cgiGlue },
+    define: { "import.meta.url": '"https://likephp-assets.invalid/"' },
+  });
+}
+
 const packageDirectory = (name) => dirname(require.resolve(`${name}/package.json`));
 const copyAsset = async (from, to) => {
   await mkdir(dirname(join(output, to)), { recursive: true });
@@ -35,6 +50,11 @@ for (const version of versions) {
   const wasm = /"([0-9a-f]{40}\.wasm)"/.exec(glue)?.[1];
   if (!wasm) throw new Error(`Could not find the php-cli-wasm binary for PHP ${version}.`);
   await copyAsset(join(packageDirectory("php-cli-wasm"), wasm), `php-${version}-cli.wasm`);
+
+  const cgiGlueSource = await readFile(join(packageDirectory("php-cgi-wasm"), `php${version}-cgi-worker.mjs`), "utf8");
+  const cgiWasm = /"([0-9a-f]{40}\.wasm)"/.exec(cgiGlueSource)?.[1];
+  if (!cgiWasm) throw new Error(`Could not find the php-cgi-wasm binary for PHP ${version}.`);
+  await copyAsset(join(packageDirectory("php-cgi-wasm"), cgiWasm), `php-${version}-cgi.wasm`);
 
   manifest.extensions[version] = {};
   for (const [extension, packages] of Object.entries(catalog)) {

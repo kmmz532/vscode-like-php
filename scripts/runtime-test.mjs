@@ -25,7 +25,15 @@ const bundle = await build({
   globalName: "LikePhp",
   platform: "browser",
 });
-const hostScript = bundle.outputFiles[0].text;
+const cgiBundle = await build({
+  entryPoints: ["src/web/php-cgi.ts"],
+  bundle: true,
+  write: false,
+  format: "iife",
+  globalName: "LikePhpCgi",
+  platform: "browser",
+});
+const hostScript = bundle.outputFiles[0].text + "\n" + cgiBundle.outputFiles[0].text;
 const page = (await readFile(join(root, "scripts/runtime-test-page.html"), "utf8")).replace("/*HOST*/", () => hostScript);
 
 const types = { ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".html": "text/html" };

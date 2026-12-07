@@ -10,24 +10,7 @@ import {
   type CliWorkerMessage,
   type RuntimeFile,
 } from "./runtime";
-
-/** Emscriptenの仮想ファイルシステムのうち、使うものだけ。 */
-interface EmscriptenFS {
-  mkdir(path: string): void;
-  writeFile(path: string, data: Uint8Array): void;
-  readFile(path: string): Uint8Array;
-  readdir(path: string): string[];
-  stat(path: string): { mode: number };
-  isDir(mode: number): boolean;
-  isFile(mode: number): boolean;
-  chdir(path: string): void;
-  analyzePath(path: string): { exists: boolean };
-  getStream(fd: number): EmscriptenStream | null;
-}
-
-interface EmscriptenStream {
-  stream_ops: { read(stream: EmscriptenStream, buffer: Uint8Array, offset: number, length: number, position?: number): number };
-}
+import { LIBRARY_ORIGIN, makeDirectories, readTree, sameBytes, serveLibraries, type EmscriptenFS } from "./vfs";
 
 interface PhpModule {
   FS: EmscriptenFS;
@@ -245,57 +228,4 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
     emit("stderr", `likephp: runtime log while loading extensions:\n${runtimeLog.map((line) => `  ${line}`).join("\n")}\n`);
   }
   return { stdout, stderr, exitCode, changed, deleted };
-}
-
-/** 拡張ライブラリを返す架空のホスト。実在せず、Worker内の fetch だけがこのホストのURLを解釈する。 */
-const LIBRARY_ORIGIN = "https://likephp-libs.invalid/";
-
-/**
- * 拡張ライブラリをメモリから返すように、このWorkerの fetch を差し替える。
- * Blob URL で渡すと、VS Code Web のCSP（connect-src）が blob: への接続を塞いで、拡張が読み込めない。
- * 元の fetch を返すので、終わったら戻す。
- */
-function serveLibraries(libs: CliRunMessage["libs"]): () => void {
-  const files = new Map(libs.map((lib) => [lib.name, lib.data] as const));
-  const original = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!url.startsWith(LIBRARY_ORIGIN)) return original(input, init);
-    const data = files.get(decodeURIComponent(url.slice(LIBRARY_ORIGIN.length)));
-    return Promise.resolve(data
-      ? new Response(data as BufferSource, { status: 200, headers: { "Content-Type": "application/wasm" } })
-      : new Response(null, { status: 404 }));
-  }) as typeof fetch;
-  return () => { globalThis.fetch = original; };
-}
-
-function makeDirectories(fs: EmscriptenFS, path: string): void {
-  let current = "";
-  for (const part of path.split("/").filter(Boolean)) {
-    current += "/" + part;
-    if (!fs.analyzePath(current).exists) fs.mkdir(current);
-  }
-}
-
-function readTree(fs: EmscriptenFS, directory: string, files: Map<string, Uint8Array>): void {
-  for (const name of fs.readdir(directory)) {
-    if (name === "." || name === "..") continue;
-    const path = `${directory}/${name}`;
-    let mode: number;
-    try {
-      mode = fs.stat(path).mode;
-    } catch {
-      continue;
-    }
-    if (fs.isDir(mode)) readTree(fs, path, files);
-    else if (fs.isFile(mode)) files.set(path, fs.readFile(path));
-  }
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index++) {
-    if (a[index] !== b[index]) return false;
-  }
-  return true;
 }

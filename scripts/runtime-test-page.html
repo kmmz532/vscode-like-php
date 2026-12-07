@@ -269,6 +269,77 @@ add("time limit: waiting for input is not counted", async () => {
   }
 });
 
+
+// ---- CGI ----
+const cgiManifest = () => host.manifest();
+const cgiLoad = async (name) => {
+  const response = await fetch("/" + name);
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  return new Uint8Array(await response.arrayBuffer());
+};
+const cgiLog = [];
+async function withServer(files, overrides, run) {
+  const server = await LikePhpCgi.startCgiServer(cgiLoad, await cgiManifest(), {
+    version: "8.4", docroot: "/workspace", router: null, ini: {}, extensions: [],
+    files: files.map(([path, text]) => file(path, text)), ...overrides,
+  }, (line) => cgiLog.push(line));
+  try {
+    return await run(server);
+  } catch (error) {
+    throw new Error(error.message + (cgiLog.length ? " | log: " + cgiLog.splice(0).join(" // ").slice(0, 600) : ""));
+  } finally {
+    cgiLog.length = 0;
+    server.dispose();
+  }
+}
+const get = (server, path, extra = {}) => server.request({ method: "GET", path, headers: [], body: null, ...extra });
+const text = (result) => decoder.decode(result.response.body);
+
+add("cgi: serves a PHP script and static file", async () => {
+  await withServer([["/workspace/index.php", '<?php echo "hi ", $_GET["n"] ?? "none";'], ["/workspace/a.txt", "plain"]], {}, async (server) => {
+    const page = await get(server, "/index.php?n=7");
+    equal(page.response.status, 200, "status");
+    equal(text(page), "hi 7", "body");
+    const stat = await get(server, "/a.txt");
+    equal(text(stat), "plain", "static body");
+  });
+});
+
+add("cgi: POST body, headers and status", async () => {
+  await withServer([["/workspace/p.php", '<?php http_response_code(201); header("X-Test: yes"); echo $_SERVER["REQUEST_METHOD"], ":", $_POST["a"] ?? "-";']], {}, async (server) => {
+    const result = await server.request({ method: "POST", path: "/p.php", headers: [["Content-Type", "application/x-www-form-urlencoded"]], body: encoder.encode("a=1&b=2") });
+    equal(result.response.status, 201, "status");
+    equal(text(result), "POST:1", "body");
+    assert(result.response.headers.some(([k, v]) => k.toLowerCase() === "x-test" && v === "yes"), "header");
+  });
+});
+
+add("cgi: cookies are kept between requests", async () => {
+  await withServer([["/workspace/c.php", '<?php if (!isset($_COOKIE["n"])) { setcookie("n", "1"); echo "first"; } else echo "again:", $_COOKIE["n"];']], {}, async (server) => {
+    equal(text(await get(server, "/c.php")), "first", "first");
+    equal(text(await get(server, "/c.php")), "again:1", "second");
+  });
+});
+
+add("cgi: router, missing file, files written by PHP, sync", async () => {
+  await withServer([["/workspace/r.php", '<?php file_put_contents(__DIR__ . "/made.txt", "x"); echo $_SERVER["REQUEST_URI"];']], { router: "r.php" }, async (server) => {
+    const result = await get(server, "/any/path?q=1");
+    equal(text(result), "/any/path?q=1", "router");
+    assert(result.changed.some((f) => f.path === "/workspace/made.txt"), "changed: " + JSON.stringify(result.changed.map((f) => f.path)));
+    server.sync([file("/workspace/r.php", '<?php echo "v2";')], ["/workspace/made.txt"]);
+    equal(text(await get(server, "/z")), "v2", "synced");
+  });
+  await withServer([["/workspace/index.php", "<?php echo 1;"]], {}, async (server) => {
+    equal((await get(server, "/nope.php")).response.status, 404, "404");
+  });
+});
+
+add("cgi: extensions load", async () => {
+  await withServer([["/workspace/e.php", '<?php echo mb_strtoupper("abc");']], { extensions: ["mbstring"] }, async (server) => {
+    equal(text(await get(server, "/e.php")), "ABC", "mbstring");
+  });
+});
+
 window.runAll = async (only) => {
   const results = { sab: typeof SharedArrayBuffer === "function", cases: [] };
   for (const { name, run } of cases) {
