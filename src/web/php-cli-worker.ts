@@ -45,8 +45,10 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
   const encoder = new TextEncoder();
   let stdout = "";
   let stderr = "";
+  let extensionLoadFailed = false;
   const emit = (stream: "stdout" | "stderr", text: string) => {
     if (!text) return;
+    if (text.includes("Unable to load dynamic library")) extensionLoadFailed = true;
     if (interactive) post({ type: "output", stream, text });
     else if (stream === "stdout") stdout += text;
     else stderr += text;
@@ -75,6 +77,12 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
   const flushOutput = () => sinks.forEach((sink) => sink.flush());
 
   const urls: string[] = [];
+  // Emscripten の内部エラー（共有ライブラリの読み込み失敗など）は console.error に出る。拡張が読めなかったときの手がかりにする。
+  const runtimeLog: string[] = [];
+  const originalError = console.error;
+  console.error = (...values: unknown[]) => {
+    if (runtimeLog.length < 20) runtimeLog.push(values.map((value) => (value instanceof Error ? value.stack ?? value.message : String(value))).join(" ").slice(0, 500));
+  };
   let exitCode = 1;
   const changed: RuntimeFile[] = [];
   const deleted: string[] = [];
@@ -234,9 +242,13 @@ async function execute({ request, wasm, libs, interactive, stdin: stdinMemory }:
     exitCode = 1;
   } finally {
     for (const url of urls) URL.revokeObjectURL(url);
+    console.error = originalError;
   }
   outSink.end();
   errSink.end();
+  if (runtimeLog.length && extensionLoadFailed) {
+    emit("stderr", `likephp: runtime log while loading extensions:\n${runtimeLog.map((line) => `  ${line}`).join("\n")}\n`);
+  }
   return { stdout, stderr, exitCode, changed, deleted };
 }
 

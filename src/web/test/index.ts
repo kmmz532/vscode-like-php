@@ -100,7 +100,7 @@ export async function run(): Promise<void> {
       { command: `echo 50 | likephp ${name}/hello.php Hello`, expected: "Hello: 50\r\n" },
       { command: `echo 51 | php ${name}/hello.php Alias`, expected: "Alias: 51\r\n" },
       { command: "likephp -v", expected: "PHP 8." },
-      { command: "likephp -m", expected: "mbstring" },
+      { command: "likephp -m", expected: "\r\nmbstring\r\n" },
       { command: `likephp -r 'echo array_sum(array_slice($argv, 1)), "\\n";' 1 2 3`, expected: "6\r\n" },
       { command: `likephp ${name}/ini.php`, expected: "96M\r\n" },
       { command: `likephp -d memory_limit=64M ${name}/ini.php`, expected: "64M\r\n" },
