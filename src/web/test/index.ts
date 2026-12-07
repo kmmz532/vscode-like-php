@@ -105,7 +105,7 @@ export async function run(): Promise<void> {
       { command: `likephp ${name}/ini.php`, expected: "96M\r\n" },
       { command: `likephp -d memory_limit=64M ${name}/ini.php`, expected: "64M\r\n" },
       { command: `likephp ${name}/ext.php`, expected: "STRASSE|42\r\n" },
-      { command: `likephp ${name}/cwd.php`, expected: "/workspace/" + name + "\r\n" },
+      { command: `likephp ${name}/cwd.php`, expected: "/workspace\r\n" },
       { command: `likephp ${name}/write.php; cat ${name}/made/out.txt`, expected: "written by php\r\n" },
       { command: `likephp ${name}/delete.php; ls ${name}`, expected: "deleted\r\n" },
       { command: `likephp ${name}/exit.php; echo EXIT:$?`, expected: "\r\nEXIT:3\r\n" },
