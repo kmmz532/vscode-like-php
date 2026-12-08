@@ -1,0 +1,3 @@
+{
+    "likephp.extensions": ["mbstring", "sqlite3"]
+}
