@@ -71,10 +71,23 @@
   "contributes": {
     "commands": [
       {
+        "command": "likephp.runSelectedMode",
+        "title": "Run PHP",
+        "category": "Like-PHP",
+        "icon": "$(play)",
+        "enablement": "editorLangId == php && resourceScheme != untitled && (!likephp.editorRunActive || likephp.webRunMode)"
+      },
+      {
+        "command": "likephp.chooseRunMode",
+        "title": "Select PHP Run Mode",
+        "category": "Like-PHP",
+        "icon": "$(chevron-down)",
+        "enablement": "editorLangId == php && resourceScheme != untitled"
+      },
+      {
         "command": "likephp.runActiveFile",
         "title": "Run PHP File",
         "category": "Like-PHP",
-        "icon": "$(play)",
         "enablement": "editorLangId == php && resourceScheme != untitled && !likephp.editorRunActive"
       },
       {
@@ -83,19 +96,41 @@
         "category": "Like-PHP",
         "icon": "$(debug-stop)",
         "enablement": "likephp.editorRunActive"
+      },
+      {
+        "command": "likephp.startServer",
+        "title": "Start Server",
+        "category": "Like-PHP"
+      },
+      {
+        "command": "likephp.stopServer",
+        "title": "Stop Server",
+        "category": "Like-PHP"
+      },
+      {
+        "command": "likephp.previewActiveFile",
+        "title": "Preview PHP File",
+        "category": "Like-PHP",
+        "icon": "$(open-preview)",
+        "enablement": "editorLangId == php && resourceScheme != untitled"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "likephp.runActiveFile",
-          "when": "editorLangId == php && resourceScheme != untitled && !likephp.editorRunActive",
-          "group": "navigation"
+          "command": "likephp.runSelectedMode",
+          "when": "editorLangId == php && resourceScheme != untitled",
+          "group": "navigation@10"
+        },
+        {
+          "command": "likephp.chooseRunMode",
+          "when": "editorLangId == php && resourceScheme != untitled",
+          "group": "navigation@11"
         },
         {
           "command": "likephp.stopRun",
           "when": "likephp.editorRunActive",
-          "group": "navigation"
+          "group": "navigation@12"
         }
       ]
     },
@@ -213,6 +248,27 @@
           "minimum": 0,
           "scope": "resource",
           "description": "Largest total size, in bytes, of the files copied into the PHP file system. A run fails when the workspace folder exceeds it. 0 means no limit."
+        },
+        "likephp.server.docroot": {
+          "type": "string",
+          "default": ".",
+          "scope": "resource",
+          "description": "Document root relative to the workspace folder."
+        },
+        "likephp.server.router": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "scope": "resource",
+          "description": "PHP router path relative to the document root."
+        },
+        "likephp.server.autoReload": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Reload the PHP preview when a workspace file is saved."
         }
       }
     }

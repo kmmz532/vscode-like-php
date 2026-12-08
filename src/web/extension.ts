@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { registerCgiPreview } from "./cgi-preview";
 import { createCliHost, type CliHost } from "./php-cli";
 import { disposeRunTerminals, showRunTerminal } from "./run-terminal";
 import { WORKSPACE_ROOT, type CliRequest, type Program } from "./runtime";
@@ -73,6 +74,7 @@ function parseArguments(args: string[]): Invocation | { error: string } | { help
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const asset = async (name: string) => await vscode.workspace.fs.readFile(vscode.Uri.joinPath(context.extensionUri, "dist/web", name));
   const host: CliHost = createCliHost(asset);
+  registerCgiPreview(context, asset, host.manifest);
 
   interface PhpRun {
     program: Program;
@@ -125,8 +127,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const key = activeKey();
     void vscode.commands.executeCommand("setContext", "likephp.editorRunActive", key !== undefined && editorRuns.has(key));
   };
+  const runModes = [
+    { id: "cli", label: "Run in Terminal (CLI)", command: "likephp.runActiveFile" },
+    { id: "web", label: "Web Preview", command: "likephp.previewActiveFile" },
+  ] as const;
+  type RunMode = (typeof runModes)[number]["id"];
+  let selectedMode: RunMode = context.workspaceState.get("runMode") === "web" ? "web" : "cli";
+  const updateRunModeContext = () => {
+    void vscode.commands.executeCommand("setContext", "likephp.webRunMode", selectedMode === "web");
+  };
+  const runMode = (mode: RunMode, key: string) => {
+    if (mode === "cli" && editorRuns.has(key)) return;
+    const action = runModes.find(({ id }) => id === mode);
+    if (action) return vscode.commands.executeCommand(action.command);
+  };
+  updateRunModeContext();
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor(updateRunContext),
+    vscode.commands.registerCommand("likephp.runSelectedMode", () => {
+      const key = activeKey();
+      if (key !== undefined) return runMode(selectedMode, key);
+    }),
+    vscode.commands.registerCommand("likephp.chooseRunMode", async () => {
+      const key = activeKey();
+      if (key === undefined) return;
+      const choice = await vscode.window.showQuickPick(
+        runModes.map((mode) => ({ ...mode, description: mode.id === selectedMode ? "Current default" : undefined })),
+        { placeHolder: "Choose how to run this PHP file" },
+      );
+      if (!choice || activeKey() !== key) return;
+      selectedMode = choice.id;
+      updateRunModeContext();
+      await context.workspaceState.update("runMode", selectedMode);
+      if (activeKey() === key) await runMode(selectedMode, key);
+    }),
     vscode.commands.registerCommand("likephp.stopRun", () => {
       const key = activeKey();
       if (key !== undefined) editorRuns.get(key)?.abort();
