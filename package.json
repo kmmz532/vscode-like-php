@@ -2,7 +2,7 @@
   "name": "vscode-like-php",
   "displayName": "Like-PHP",
   "description": "A plugin that runs PHP with php-wasm on VSCode for Web: CLI from the editor or the Wash terminal, and a CGI preview.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "kmmz1127",
   "license": "MIT",
   "icon": "images/icon.png",
